@@ -209,6 +209,7 @@ class OpsRequest {
   final DateTime createdAt;
   final String aiPlan;
   final List<WhiteboardCard> board;
+  final List<String> assignedEmployeeIds;
 
   const OpsRequest({
     required this.id,
@@ -223,13 +224,19 @@ class OpsRequest {
     this.assignedEmployeeId,
     this.aiPlan = '',
     this.board = const [],
+    this.assignedEmployeeIds = const [],
   });
+
+  List<String> get allAssignedEmployeeIds => assignedEmployeeIds.isNotEmpty
+      ? assignedEmployeeIds
+      : [if (assignedEmployeeId != null) assignedEmployeeId!];
 
   OpsRequest copyWith({
     RequestStatus? status,
     String? assignedEmployeeId,
     String? aiPlan,
     List<WhiteboardCard>? board,
+    List<String>? assignedEmployeeIds,
   }) => OpsRequest(
     id: id,
     title: title,
@@ -240,9 +247,12 @@ class OpsRequest {
     status: status ?? this.status,
     needVisit: needVisit,
     createdAt: createdAt,
-    assignedEmployeeId: assignedEmployeeId ?? this.assignedEmployeeId,
+    assignedEmployeeId: assignedEmployeeIds != null
+        ? assignedEmployeeIds.firstOrNull
+        : assignedEmployeeId ?? this.assignedEmployeeId,
     aiPlan: aiPlan ?? this.aiPlan,
     board: board ?? this.board,
+    assignedEmployeeIds: assignedEmployeeIds ?? this.assignedEmployeeIds,
   );
 
   Map<String, dynamic> toJson() => {
@@ -252,6 +262,7 @@ class OpsRequest {
     'category': category,
     'clientId': clientId,
     'assignedEmployeeId': assignedEmployeeId,
+    'assignedEmployeeIds': assignedEmployeeIds,
     'priority': priority.index,
     'status': status.index,
     'needVisit': needVisit,
@@ -267,6 +278,10 @@ class OpsRequest {
     category: j['category'],
     clientId: j['clientId'],
     assignedEmployeeId: j['assignedEmployeeId'],
+    assignedEmployeeIds: List<String>.from(
+      j['assignedEmployeeIds'] ??
+          (j['assignedEmployeeId'] == null ? [] : [j['assignedEmployeeId']]),
+    ),
     priority: Priority.values[j['priority']],
     status: RequestStatus.values[j['status']],
     needVisit: j['needVisit'],
@@ -1229,6 +1244,20 @@ class Store extends ChangeNotifier {
     );
   }
 
+  void updateBoardCard(OpsRequest r, WhiteboardCard card) {
+    updateRequest(
+      r.copyWith(
+        board: r.board.map((item) => item.id == card.id ? card : item).toList(),
+      ),
+    );
+  }
+
+  void deleteBoardCard(OpsRequest r, WhiteboardCard card) {
+    updateRequest(
+      r.copyWith(board: r.board.where((item) => item.id != card.id).toList()),
+    );
+  }
+
   Future<void> generateAiPlan(OpsRequest r) async {
     if (!openRouterKey.startsWith('sk-or-v1-')) {
       throw Exception('Add OpenRouter API key from More > AI Settings first.');
@@ -1453,6 +1482,34 @@ class Store extends ChangeNotifier {
         role: 'Project Manager',
         team: 'Projects',
         phone: '+20 100 000 4444',
+      ),
+      Employee(
+        id: 'e5',
+        name: 'Mohamed 5',
+        role: 'Field Engineer',
+        team: 'Operations',
+        phone: '+20 100 000 1111',
+      ),
+      Employee(
+        id: 'e6',
+        name: 'Mohamed 6',
+        role: 'Field Engineer',
+        team: 'Operations',
+        phone: '+20 100 000 1111',
+      ),
+      Employee(
+        id: 'e7',
+        name: 'Mohamed 7',
+        role: 'Field Engineer',
+        team: 'Operations',
+        phone: '+20 100 000 1111',
+      ),
+      Employee(
+        id: 'e8',
+        name: 'Mohamed 8',
+        role: 'Field Engineer',
+        team: 'Operations',
+        phone: '+20 100 000 1111',
       ),
     ];
     requests = [
@@ -1793,7 +1850,9 @@ class KpiCard extends StatelessWidget {
               ),
             ),
           ),
-          Expanded(child: Text(title, style: const TextStyle(color: _muted))),
+          Expanded(
+            child: Text(title, style: const TextStyle(color: _muted)),
+          ),
         ],
       ),
     ),
@@ -1887,7 +1946,10 @@ class RequestCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = StoreProvider.of(context);
     final c = s.client(r.clientId);
-    final e = s.employee(r.assignedEmployeeId);
+    final assignedEmployees = r.allAssignedEmployeeIds
+        .map(s.employee)
+        .whereType<Employee>()
+        .toList();
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: InkWell(
@@ -1938,7 +2000,12 @@ class RequestCard extends StatelessWidget {
                 children: [
                   MiniPill(Icons.business, c.company),
                   MiniPill(Icons.category, r.category),
-                  MiniPill(Icons.person, e?.name ?? 'Unassigned'),
+                  MiniPill(
+                    Icons.people,
+                    assignedEmployees.isEmpty
+                        ? 'Unassigned'
+                        : assignedEmployees.map((item) => item.name).join(', '),
+                  ),
                   MiniPill(
                     Icons.flag,
                     enumLabel(r.priority),
@@ -2026,7 +2093,10 @@ class _RequestDetailsPageState extends State<RequestDetailsPage> {
     final s = StoreProvider.of(context);
     final r = s.requests.firstWhere((e) => e.id == widget.requestId);
     final c = s.client(r.clientId);
-    final e = s.employee(r.assignedEmployeeId);
+    final assignedEmployees = r.allAssignedEmployeeIds
+        .map(s.employee)
+        .whereType<Employee>()
+        .toList();
     final approvedNotes = r.board.where((note) => note.approved).length;
     final linkedVisits = s.visits.where((visit) => visit.requestId == r.id);
     final linkedTasks = s.tasks.where((task) => task.requestId == r.id).toList()
@@ -2061,7 +2131,14 @@ class _RequestDetailsPageState extends State<RequestDetailsPage> {
                     runSpacing: 8,
                     children: [
                       MiniPill(Icons.business, c.company),
-                      MiniPill(Icons.person, e?.name ?? 'No employee assigned'),
+                      MiniPill(
+                        Icons.people,
+                        assignedEmployees.isEmpty
+                            ? 'No employees assigned'
+                            : assignedEmployees
+                                  .map((item) => item.name)
+                                  .join(', '),
+                      ),
                       MiniPill(
                         Icons.priority_high,
                         enumLabel(r.priority),
@@ -2081,25 +2158,46 @@ class _RequestDetailsPageState extends State<RequestDetailsPage> {
           Card(
             child: Padding(
               padding: const EdgeInsets.all(14),
-              child: DropdownButtonFormField<String?>(
-                value: r.assignedEmployeeId,
-                decoration: const InputDecoration(
-                  labelText: 'Assigned employee (optional)',
-                ),
-                items: [
-                  const DropdownMenuItem<String?>(
-                    value: null,
-                    child: Text('No assignee'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Assign one or more employees',
+                    style: TextStyle(fontWeight: FontWeight.w900),
                   ),
-                  ...s.employees.map(
-                    (e) => DropdownMenuItem<String?>(
-                      value: e.id,
-                      child: Text('${e.name} • ${e.role}'),
-                    ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: s.employees.map((employee) {
+                      final selected = r.allAssignedEmployeeIds.contains(
+                        employee.id,
+                      );
+                      return FilterChip(
+                        selected: selected,
+                        avatar: const Icon(Icons.person, size: 18),
+                        label: Text(employee.name),
+                        onSelected: (value) {
+                          final ids = [...r.allAssignedEmployeeIds];
+                          if (value) {
+                            if (!ids.contains(employee.id))
+                              ids.add(employee.id);
+                          } else {
+                            ids.remove(employee.id);
+                          }
+                          s.updateRequest(r.copyWith(assignedEmployeeIds: ids));
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    assignedEmployees.isEmpty
+                        ? 'No employees selected.'
+                        : '${assignedEmployees.length} employees selected.',
+                    style: const TextStyle(color: _muted),
                   ),
                 ],
-                onChanged: (v) =>
-                    s.updateRequest(r.copyWith(assignedEmployeeId: v)),
               ),
             ),
           ),
@@ -2183,110 +2281,36 @@ class _RequestDetailsPageState extends State<RequestDetailsPage> {
                     ],
                   ),
                   if (r.aiPlan.isNotEmpty) ...[
-                    const SizedBox(height: 16),
-                    SelectableText(
-                      r.aiPlan,
-                      style: const TextStyle(height: 1.45, color: _ink),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          const SectionTitle('Task Breakdown'),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (linkedTasks.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 14),
-                      child: Text(
-                        'No tasks created from this request yet.',
-                        style: TextStyle(color: _muted),
+                    const SizedBox(height: 10),
+                    ExpansionTile(
+                      initiallyExpanded: false,
+                      tilePadding: EdgeInsets.zero,
+                      childrenPadding: const EdgeInsets.only(bottom: 12),
+                      leading: const Icon(Icons.auto_awesome, color: _purple),
+                      title: const Text(
+                        'AI Generated Plan',
+                        style: TextStyle(fontWeight: FontWeight.w900),
                       ),
-                    )
-                  else ...[
-                    ...linkedTasks.map((task) {
-                      final assignee = s.employee(task.assignedEmployeeId);
-                      return ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: CircleAvatar(child: Text('${task.order + 1}')),
-                        title: Text(task.title),
-                        subtitle: Text(
-                          '${enumLabel(task.status)} • ${assignee?.name ?? 'Unassigned'} • ${enumLabel(task.priority)}',
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => StoreProvider(
-                              store: s,
-                              child: TaskDetailsPage(taskId: task.id),
-                            ),
+                      subtitle: const Text(
+                        'Tap to view or hide the complete plan',
+                      ),
+                      children: [
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: _bg,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: _line),
+                          ),
+                          child: SelectableText(
+                            r.aiPlan,
+                            style: const TextStyle(height: 1.5, color: _ink),
                           ),
                         ),
-                      );
-                    }),
-                    const Divider(),
+                      ],
+                    ),
                   ],
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: () => showCreateTasksChoice(context, r),
-                      icon: const Icon(Icons.account_tree),
-                      label: const Text('Create Tasks from Request'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SectionTitle('Visits / Inspections'),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                children: [
-                  if (linkedVisits.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 12),
-                      child: Text(
-                        'No visits created from this request yet.',
-                        style: TextStyle(color: _muted),
-                      ),
-                    )
-                  else
-                    ...linkedVisits.map(
-                          (visit) => ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.route),
-                        title: Text(visit.title),
-                        subtitle: Text(
-                          '${enumLabel(visit.status)} • ${s.employee(visit.assignedEmployeeId)?.name ?? 'Unassigned'} • ${visit.location}',
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => StoreProvider(
-                              store: s,
-                              child: VisitDetailsPage(visitId: visit.id),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: () => showCreateVisitSheet(context, r),
-                      icon: const Icon(Icons.add_location_alt),
-                      label: const Text('Create Visit from Request'),
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -2331,7 +2355,7 @@ class _RequestDetailsPageState extends State<RequestDetailsPage> {
               icon: Icons.dashboard_customize,
               title: 'No whiteboard cards yet',
               subtitle:
-                  'Add meeting notes, risks, decisions, ideas or AI planning snippets.',
+              'Add meeting notes, risks, decisions, ideas or AI planning snippets.',
             ),
           GridView.count(
             crossAxisCount: MediaQuery.sizeOf(context).width > 700 ? 3 : 1,
@@ -2344,6 +2368,127 @@ class _RequestDetailsPageState extends State<RequestDetailsPage> {
                 .map((b) => BoardCard(request: r, card: b))
                 .toList(),
           ),
+          Card(
+            child: ExpansionTile(
+              initiallyExpanded: false,
+              leading: const Icon(Icons.account_tree),
+              title: const Text(
+                'Task Breakdown',
+                style: TextStyle(fontWeight: FontWeight.w900),
+              ),
+              subtitle: Text('${linkedTasks.length} related tasks'),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (linkedTasks.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 14),
+                          child: Text(
+                            'No tasks created from this request yet.',
+                            style: TextStyle(color: _muted),
+                          ),
+                        )
+                      else ...[
+                        ...linkedTasks.map((task) {
+                          final assignee = s.employee(task.assignedEmployeeId);
+                          return ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: CircleAvatar(
+                              child: Text('${task.order + 1}'),
+                            ),
+                            title: Text(task.title),
+                            subtitle: Text(
+                              '${enumLabel(task.status)} • ${assignee?.name ?? 'Unassigned'} • ${enumLabel(task.priority)}',
+                            ),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => StoreProvider(
+                                  store: s,
+                                  child: TaskDetailsPage(taskId: task.id),
+                                ),
+                              ),
+                            ),
+                          );
+                        }),
+                        const Divider(),
+                      ],
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          onPressed: () => showCreateTasksChoice(context, r),
+                          icon: const Icon(Icons.account_tree),
+                          label: const Text('Create Tasks from Request'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Card(
+            child: ExpansionTile(
+              initiallyExpanded: false,
+              leading: const Icon(Icons.route),
+              title: const Text(
+                'Visits / Inspections',
+                style: TextStyle(fontWeight: FontWeight.w900),
+              ),
+              subtitle: Text('${linkedVisits.length} related visits'),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: Column(
+                    children: [
+                      if (linkedVisits.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 12),
+                          child: Text(
+                            'No visits created from this request yet.',
+                            style: TextStyle(color: _muted),
+                          ),
+                        )
+                      else
+                        ...linkedVisits.map(
+                          (visit) => ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(Icons.route),
+                            title: Text(visit.title),
+                            subtitle: Text(
+                              '${enumLabel(visit.status)} • ${s.employee(visit.assignedEmployeeId)?.name ?? 'Unassigned'} • ${visit.location}',
+                            ),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => StoreProvider(
+                                  store: s,
+                                  child: VisitDetailsPage(visitId: visit.id),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          onPressed: () => showCreateVisitSheet(context, r),
+                          icon: const Icon(Icons.add_location_alt),
+                          label: const Text('Create Visit from Request'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
         ],
       ),
     );
@@ -4377,10 +4522,7 @@ Future<TaskDraft?> showTaskDraftEditor(
               ),
             ),
             const SizedBox(height: 8),
-            const Text(
-              'Task files',
-              style: TextStyle(fontWeight: FontWeight.w900),
-            ),
+            Text('Task files', style: TextStyle(fontWeight: FontWeight.w900)),
             OutlinedButton.icon(
               onPressed: () async {
                 final result = await FilePicker.pickFiles(allowMultiple: true);
@@ -4450,7 +4592,7 @@ void showRequestSheet(BuildContext context) {
   final title = TextEditingController();
   final desc = TextEditingController();
   String clientId = s.clients.first.id;
-  String? employeeId;
+  final employeeIds = <String>[];
   String category = 'General';
   Priority priority = Priority.medium;
   bool needVisit = true;
@@ -4500,7 +4642,8 @@ void showRequestSheet(BuildContext context) {
                           description: desc.text.trim(),
                           category: category,
                           clientId: clientId,
-                          assignedEmployeeId: employeeId,
+                          assignedEmployeeId: employeeIds.firstOrNull,
+                          assignedEmployeeIds: employeeIds,
                           priority: priority,
                           status: RequestStatus.newRequest,
                           needVisit: needVisit,
@@ -4563,7 +4706,8 @@ void showRequestSheet(BuildContext context) {
                           description: desc.text.trim(),
                           category: category,
                           clientId: clientId,
-                          assignedEmployeeId: employeeId,
+                          assignedEmployeeId: employeeIds.firstOrNull,
+                          assignedEmployeeIds: employeeIds,
                           priority: priority,
                           status: RequestStatus.newRequest,
                           needVisit: needVisit,
@@ -4615,24 +4759,29 @@ void showRequestSheet(BuildContext context) {
               onChanged: (v) => setSheet(() => clientId = v!),
             ),
             const SizedBox(height: 10),
-            DropdownButtonFormField<String?>(
-              value: employeeId,
-              decoration: const InputDecoration(
-                labelText: 'Employee assignee (optional)',
-              ),
-              items: [
-                const DropdownMenuItem<String?>(
-                  value: null,
-                  child: Text('No assignee'),
-                ),
-                ...s.employees.map(
-                  (e) => DropdownMenuItem<String?>(
-                    value: e.id,
-                    child: Text('${e.name} • ${e.role}'),
-                  ),
-                ),
-              ],
-              onChanged: (v) => setSheet(() => employeeId = v),
+            const Text(
+              'Assign employees (optional)',
+              style: TextStyle(fontWeight: FontWeight.w900),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: s.employees.map((employee) {
+                final selected = employeeIds.contains(employee.id);
+                return FilterChip(
+                  selected: selected,
+                  avatar: const Icon(Icons.person, size: 18),
+                  label: Text(employee.name),
+                  onSelected: (value) => setSheet(() {
+                    if (value) {
+                      employeeIds.add(employee.id);
+                    } else {
+                      employeeIds.remove(employee.id);
+                    }
+                  }),
+                );
+              }).toList(),
             ),
             const SizedBox(height: 10),
             Row(
@@ -4692,7 +4841,8 @@ void showRequestSheet(BuildContext context) {
                     description: desc.text.trim(),
                     category: category,
                     clientId: clientId,
-                    assignedEmployeeId: employeeId,
+                    assignedEmployeeId: employeeIds.firstOrNull,
+                    assignedEmployeeIds: employeeIds,
                     priority: priority,
                     status: RequestStatus.newRequest,
                     needVisit: needVisit,
@@ -4766,9 +4916,35 @@ void showBoardCardDetails(
                 ],
               ),
               const SizedBox(height: 16),
-              const Text(
-                'Note details',
-                style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Note details',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 16,
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.pop(sheetContext);
+                      showBoardSheet(context, request, existingCard: card);
+                    },
+                    icon: const Icon(Icons.edit, size: 18),
+                    label: const Text('Edit'),
+                  ),
+                  TextButton.icon(
+                    onPressed: () {
+                      store.deleteBoardCard(request, card);
+                      Navigator.pop(sheetContext);
+                    },
+                    icon: const Icon(Icons.delete_outline, size: 18),
+                    label: const Text('Delete'),
+                    style: TextButton.styleFrom(foregroundColor: _red),
+                  ),
+                ],
               ),
               const SizedBox(height: 8),
               Expanded(
@@ -4802,12 +4978,16 @@ void showBoardCardDetails(
   );
 }
 
-void showBoardSheet(BuildContext context, OpsRequest r) {
+void showBoardSheet(
+  BuildContext context,
+  OpsRequest r, {
+  WhiteboardCard? existingCard,
+}) {
   final s = StoreProvider.of(context);
-  final title = TextEditingController();
-  final body = TextEditingController();
-  String type = 'Idea';
-  bool approved = false;
+  final title = TextEditingController(text: existingCard?.title ?? '');
+  final body = TextEditingController(text: existingCard?.body ?? '');
+  String type = existingCard?.type ?? 'Idea';
+  bool approved = existingCard?.approved ?? false;
   bool improvingNotes = false;
   showModalBottomSheet(
     context: context,
@@ -4825,9 +5005,11 @@ void showBoardSheet(BuildContext context, OpsRequest r) {
         child: ListView(
           shrinkWrap: true,
           children: [
-            const Text(
-              'Add whiteboard card',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
+            Text(
+              existingCard == null
+                  ? 'Add whiteboard card'
+                  : 'Edit whiteboard card',
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
@@ -4906,21 +5088,23 @@ void showBoardSheet(BuildContext context, OpsRequest r) {
             const SizedBox(height: 12),
             FilledButton.icon(
               onPressed: () {
-                s.addBoardCard(
-                  r,
-                  WhiteboardCard(
-                    id: _uuid.v4(),
-                    title: title.text.trim().isEmpty ? type : title.text.trim(),
-                    body: body.text.trim(),
-                    type: type,
-                    createdAt: DateTime.now(),
-                    approved: approved,
-                  ),
+                final card = WhiteboardCard(
+                  id: existingCard?.id ?? _uuid.v4(),
+                  title: title.text.trim().isEmpty ? type : title.text.trim(),
+                  body: body.text.trim(),
+                  type: type,
+                  createdAt: existingCard?.createdAt ?? DateTime.now(),
+                  approved: approved,
                 );
+                if (existingCard == null) {
+                  s.addBoardCard(r, card);
+                } else {
+                  s.updateBoardCard(r, card);
+                }
                 Navigator.pop(context);
               },
               icon: const Icon(Icons.add),
-              label: const Text('Add card'),
+              label: Text(existingCard == null ? 'Add card' : 'Save changes'),
             ),
           ],
         ),
